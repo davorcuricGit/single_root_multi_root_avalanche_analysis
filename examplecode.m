@@ -1,13 +1,15 @@
 clear all
-load('ImgF_sample.mat')
+load('./data/ImgF_sample.mat')
 %%
 
 downsamplesize = 2;
 
-load('sampleMask.mat');
+load('./data/sampleMask.mat');
 maskOG = Mask; clear Mask
 maskOG = maskOG/max(max(maskOG));
 
+%calcium data has been downsampled to [128 128] to accomodate file size
+%limits. Need to downsample mask.
 mask= spatialBlockDownsample(single(maskOG),downsamplesize, maskOG);
 mask(mask~=0) = 1;
 sz = size(maskOG) / downsamplesize;
@@ -29,10 +31,11 @@ radius = 16/downsamplesize;
 %extract all non-masked segments of recording (e.g., due to motion artifacts).
 segments = get_non_zerosegments(ImgF2);
 
-%% extract the avalanches for each non-zero segment, storing their initiation and termination points in all_clusters
+%% extract avalanches, storing their initiation and termination points in all_clusters
+% avalanches cannot extend beyond empty frames, to reduce searches we loop
+% over all non-zero segments. 
 
-%
-%for each segment of the recording find clusters
+
 SE = get_strel_dist(radius);
 all_clusters = [];
 next_id_offset = 0;
@@ -55,7 +58,8 @@ for s = 1:length(segments)
 
     clusters = getClusterStats(labeled, network);
     
-    % Offset IDs to avoid label collisions as well as starttimes
+    % start_times and ids have to be updated to
+    % ensure non-collisions across non-zero segments.
     for i = 1:numel(clusters)
         clusters(i).id = clusters(i).id + next_id_offset;
         clusters(i).start_time = clusters(i).start_time + segments{s}(1);
