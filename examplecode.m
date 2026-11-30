@@ -13,8 +13,10 @@ mask(mask~=0) = 1;
 sz = size(maskOG) / downsamplesize;
 validPixels = find(mask == 1);
 
+num_pix = length(validPixels);
+
 threshold = 1;
-ImgF2 = ImgF > threshold;
+ImgF2 = imgf > threshold;
 
 %% the radius was determined from the partial correlation function decay as a function of distance amongst pixels
 radius = 16/downsamplesize;
@@ -23,6 +25,8 @@ radius = 16/downsamplesize;
 [~,network] = distance_network(sz(1),validPixels, radius);
 
 %%
+
+%extract all non-masked segments of recording (e.g., due to motion artifacts).
 segments = get_non_zerosegments(ImgF2);
 
 %% extract the avalanches for each non-zero segment, storing their initiation and termination points in all_clusters
@@ -47,7 +51,7 @@ for s = 1:length(segments)
     labels3D = labelmatrix(CC);     % H×W×T of cluster IDs
     labeled = single(labels3D).*single(seg); %remove the dilation
     labeled = reshape(labeled, prod(sz), length(segments{s}));
-    labeled = labeled(validPixels, :);
+    labeled = labeled(validPixels, :); %labeled now contains the integer labels of each cluster
 
     clusters = getClusterStats(labeled, network);
     
@@ -61,8 +65,15 @@ for s = 1:length(segments)
     next_id_offset = max([all_clusters.id]);
 end
 
-clear s next_id_offset CC SE clusters labeled labels3D f
-%%
+clear s next_id_offset CC SE clusters f
+clear labeled labels3d
+
+%% Plot avalanche statistics
+%panel 1: avalanche sizes for all avalanches
+%panel 2: avalanche sizes for singleroot/mergeless avalanches
+%panel 3: avalanche sizes for multiroot/merged avalanches
+
+
 S = [all_clusters.size];
 D = [all_clusters.duration];
 M = [all_clusters.merge_flag];
@@ -77,20 +88,26 @@ clf
 X = {S, S_mergeless, S_merged};
 exponent = [1.25, 1.5, 1.];
 titles = {'All', 'Mergeless', 'Merged'};
+
+bin_param = 1.6; %typically between 1 and 2. 
+
 for i = 1:3
-    subplot(3,1,i)
-[md, fq] = lnbin(X{i},30);
-loglog(md, fq)
-hold on
-loglog(md, 0.5*md.^-exponent(i), '--k', 'DisplayName', ['\tau = ' num2str(exponent(i))])
+    subplot(1,3,i)
+    [md, fq] = kimlnbin(X{i},bin_param);
+    loglog(md, fq)
+    hold on
 
-title(titles{i})
+    %plot the reference line
+    loglog(md, 1*md.^-exponent(i), '--k', 'DisplayName', ['\tau = ' num2str(exponent(i))])
 
-if i == 2
+    title(titles{i})
+    xticks(10.^[0:6])
+
+if i == 1
 ylabel('p(S)')
 end
 
-if i == 3
+if i == 2
 xlabel('Avalanche Size, S')
 end
 legend(legendUnq())
@@ -100,17 +117,27 @@ end
 
 
 
-%% Example: plotting root maps
+%% Example: plot avalanche initiation map
+%plot how many times a pixel was classified as having been a root for an
+%avalanche (across all avalanches)
 
 density = zeros(sz);
 for i =1:length(all_clusters)
-    frame = zeros(1, length(validPixels));
+    frame = zeros(1, num_pix);
     frame([all_clusters(i).roots]) = 1;
     frame = embeddIntoFOV(frame', validPixels, sz);
     density = density + frame;
 end
 
-imagesc(density)
+density = density / length(all_clusters);
+
+imagesc(density, 'AlphaData', mask)
+set(gca,'color', 'k')
+xticks([])
+yticks([])
+title('Root Density')
+clim([0 0.01])
+colorbar()
 
 
 
